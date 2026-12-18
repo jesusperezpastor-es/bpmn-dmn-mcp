@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Ejemplo correcto: proceso de aprobación de solicitudes de compra.
+  - Tres carriles (Solicitante, Responsable, Finanzas).
+  - Una bifurcación por importe, con condiciones y una salida por defecto.
+  - Una regla de negocio (businessRuleTask) que invoca la decisión "Descuento" de descuentos.dmn.
+  Pasa `validate_bpmn`, `lint_bpmn` sin avisos y `summarize_process` lo describe completo.
+-->
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"
+                  xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI"
+                  id="Definiciones-aprobacion"
+                  targetNamespace="http://ejemplos.bpmn-dmn-mcp">
+  <bpmn:collaboration id="Colaboracion">
+    <bpmn:participant id="Participante-compras" name="Departamento de compras" processRef="Aprobacion" />
+  </bpmn:collaboration>
+
+  <bpmn:process id="Aprobacion" name="Aprobación de solicitud de compra" isExecutable="true">
+    <bpmn:laneSet id="Carriles">
+      <bpmn:lane id="Carril-solicitante" name="Solicitante">
+        <bpmn:flowNodeRef>S1</bpmn:flowNodeRef>
+      </bpmn:lane>
+      <bpmn:lane id="Carril-responsable" name="Responsable">
+        <bpmn:flowNodeRef>T1</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>G1</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>T2</bpmn:flowNodeRef>
+      </bpmn:lane>
+      <bpmn:lane id="Carril-finanzas" name="Finanzas">
+        <bpmn:flowNodeRef>T3</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>T4</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>E1</bpmn:flowNodeRef>
+      </bpmn:lane>
+    </bpmn:laneSet>
+
+    <bpmn:startEvent id="S1" name="Solicitud recibida">
+      <bpmn:outgoing>F1</bpmn:outgoing>
+    </bpmn:startEvent>
+
+    <bpmn:userTask id="T1" name="Revisar solicitud">
+      <bpmn:incoming>F1</bpmn:incoming>
+      <bpmn:outgoing>F2</bpmn:outgoing>
+    </bpmn:userTask>
+
+    <bpmn:exclusiveGateway id="G1" name="¿Importe superior a 1.000 €?" default="F3">
+      <bpmn:incoming>F2</bpmn:incoming>
+      <bpmn:outgoing>F3</bpmn:outgoing>
+      <bpmn:outgoing>F4</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+
+    <bpmn:userTask id="T2" name="Aprobar con director">
+      <bpmn:incoming>F4</bpmn:incoming>
+      <bpmn:outgoing>F5</bpmn:outgoing>
+    </bpmn:userTask>
+
+    <bpmn:businessRuleTask id="T3" name="Calcular descuento" decisionRef="Descuento">
+      <bpmn:incoming>F3</bpmn:incoming>
+      <bpmn:incoming>F5</bpmn:incoming>
+      <bpmn:outgoing>F6</bpmn:outgoing>
+    </bpmn:businessRuleTask>
+
+    <bpmn:serviceTask id="T4" name="Registrar pedido">
+      <bpmn:incoming>F6</bpmn:incoming>
+      <bpmn:outgoing>F7</bpmn:outgoing>
+    </bpmn:serviceTask>
+
+    <bpmn:endEvent id="E1" name="Pedido registrado">
+      <bpmn:incoming>F7</bpmn:incoming>
+    </bpmn:endEvent>
+
+    <bpmn:sequenceFlow id="F1" sourceRef="S1" targetRef="T1" />
+    <bpmn:sequenceFlow id="F2" sourceRef="T1" targetRef="G1" />
+    <bpmn:sequenceFlow id="F3" name="Importe bajo" sourceRef="G1" targetRef="T3" />
+    <bpmn:sequenceFlow id="F4" name="Importe alto" sourceRef="G1" targetRef="T2">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">importe &gt; 1000</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="F5" sourceRef="T2" targetRef="T3" />
+    <bpmn:sequenceFlow id="F6" sourceRef="T3" targetRef="T4" />
+    <bpmn:sequenceFlow id="F7" sourceRef="T4" targetRef="E1" />
+  </bpmn:process>
+
+  <bpmndi:BPMNDiagram id="Diagrama">
+    <bpmndi:BPMNPlane id="Plano" bpmnElement="Aprobacion">
+      <bpmndi:BPMNShape id="Forma-S1" bpmnElement="S1" />
+      <bpmndi:BPMNShape id="Forma-T1" bpmnElement="T1" />
+      <bpmndi:BPMNShape id="Forma-G1" bpmnElement="G1" />
+      <bpmndi:BPMNShape id="Forma-T2" bpmnElement="T2" />
+      <bpmndi:BPMNShape id="Forma-T3" bpmnElement="T3" />
+      <bpmndi:BPMNShape id="Forma-T4" bpmnElement="T4" />
+      <bpmndi:BPMNShape id="Forma-E1" bpmnElement="E1" />
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+</bpmn:definitions>

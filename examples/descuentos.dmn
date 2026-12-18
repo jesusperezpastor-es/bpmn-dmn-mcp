@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Ejemplo correcto: tabla de decisión "Descuento".
+  Política UNIQUE: para cada combinación de tipo de cliente e importe coincide una sola regla.
+  Las cuatro combinaciones de Tipo cliente ("VIP", "Estándar") x Importe (<1000, >=1000) están cubiertas.
+-->
+<definitions xmlns="https://www.omg.org/spec/DMN/20191111/MODEL/"
+             id="Definiciones-descuentos"
+             name="Descuentos"
+             namespace="http://ejemplos.bpmn-dmn-mcp">
+  <decision id="Descuento" name="Descuento">
+    <decisionTable id="Tabla-descuento" hitPolicy="UNIQUE">
+      <input id="Entrada-tipo" label="Tipo cliente">
+        <inputExpression typeRef="string">
+          <text>tipoCliente</text>
+        </inputExpression>
+      </input>
+      <input id="Entrada-importe" label="Importe">
+        <inputExpression typeRef="number">
+          <text>importe</text>
+        </inputExpression>
+      </input>
+      <output id="Salida-descuento" name="Descuento" typeRef="number" />
+
+      <rule id="R1">
+        <inputEntry id="R1-tipo"><text>"VIP"</text></inputEntry>
+        <inputEntry id="R1-importe"><text>&gt;= 1000</text></inputEntry>
+        <outputEntry id="R1-salida"><text>15</text></outputEntry>
+      </rule>
+      <rule id="R2">
+        <inputEntry id="R2-tipo"><text>"VIP"</text></inputEntry>
+        <inputEntry id="R2-importe"><text>&lt; 1000</text></inputEntry>
+        <outputEntry id="R2-salida"><text>10</text></outputEntry>
+      </rule>
+      <rule id="R3">
+        <inputEntry id="R3-tipo"><text>"Estándar"</text></inputEntry>
+        <inputEntry id="R3-importe"><text>&gt;= 1000</text></inputEntry>
+        <outputEntry id="R3-salida"><text>5</text></outputEntry>
+      </rule>
+      <rule id="R4">
+        <inputEntry id="R4-tipo"><text>"Estándar"</text></inputEntry>
+        <inputEntry id="R4-importe"><text>&lt; 1000</text></inputEntry>
+        <outputEntry id="R4-salida"><text>0</text></outputEntry>
+      </rule>
+    </decisionTable>
+  </decision>
+</definitions>
