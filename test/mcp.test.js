@@ -40,10 +40,18 @@ test("ping responde vacío", async () => {
   assert.deepEqual(response.result, {});
 });
 
-test("tools/list enumera las cinco herramientas con su esquema", async () => {
+test("tools/list enumera las siete herramientas con su esquema", async () => {
   const response = await handle({ jsonrpc: "2.0", id: 4, method: "tools/list" });
   const names = response.result.tools.map((t) => t.name).sort();
-  assert.deepEqual(names, ["evaluate_dmn", "lint_bpmn", "summarize_process", "validate_bpmn", "validate_dmn"]);
+  assert.deepEqual(names, [
+    "evaluate_dmn",
+    "lint_bpmn",
+    "score_bpmn",
+    "score_dmn",
+    "summarize_process",
+    "validate_bpmn",
+    "validate_dmn",
+  ]);
   for (const tool of response.result.tools) {
     assert.equal(tool.inputSchema.type, "object");
     assert.ok(tool.description.length > 20);
@@ -125,6 +133,6 @@ test("el servidor por stdio responde a una sesión completa", async () => {
   assert.equal(lines.length, 3, "initialize, tools/list y el error de parseo");
   const byId = new Map(lines.map((l) => [l.id, l]));
   assert.equal(byId.get(1).result.protocolVersion, "2025-06-18");
-  assert.equal(byId.get(2).result.tools.length, 5);
+  assert.equal(byId.get(2).result.tools.length, 7);
   assert.equal(byId.get(null).error.code, -32700);
 });

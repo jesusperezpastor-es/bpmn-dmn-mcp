@@ -10,12 +10,20 @@
   "files": [
     "src",
     "examples",
+    "setup-claude.js",
+    "remove-claude.js",
+    "setup.bat",
+    "setup.sh",
+    "install-claude-code.bat",
+    "install-claude-code.sh",
     "README.md",
     "LICENSE"
   ],
   "scripts": {
     "start": "node src/index.js",
-    "test": "node --test \"test/**/*.test.js\""
+    "test": "node --test \"test/**/*.test.js\"",
+    "setup": "node setup-claude.js",
+    "remove": "node remove-claude.js"
   },
   "engines": {
     "node": ">=20"

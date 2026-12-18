@@ -27,7 +27,9 @@
     { "name": "lint_bpmn", "description": "Revisa buenas prácticas de un modelo BPMN, con reglas desactivables." },
     { "name": "summarize_process", "description": "Resume un proceso BPMN: carriles, decisiones, caminos posibles." },
     { "name": "validate_dmn", "description": "Valida una tabla de decisión DMN: solapamientos y huecos." },
-    { "name": "evaluate_dmn", "description": "Evalúa una decisión DMN con valores de entrada concretos." }
+    { "name": "evaluate_dmn", "description": "Evalúa una decisión DMN con valores de entrada concretos." },
+    { "name": "score_bpmn", "description": "Calcula un score 0-100 de un modelo BPMN con recomendaciones de mejora." },
+    { "name": "score_dmn", "description": "Calcula un score 0-100 de una tabla DMN con recomendaciones de mejora." }
   ],
   "tools_generated": false,
   "compatibility": {

@@ -14,6 +14,7 @@ import { validateBpmn, loadBpmn } from "./bpmn.js";
 import { lintBpmn, LINT_RULES } from "./lint.js";
 import { summarizeBpmn } from "./summarize.js";
 import { validateDmn, evaluateDmn } from "./dmn.js";
+import { scoreBpmn, scoreDmn } from "./score.js";
 
 /**
  * Comprueba que un argumento sea una cadena no vacía.
@@ -154,6 +155,52 @@ export const TOOLS = [
       // Comprobamos antes que el modelo se puede leer, para devolver un error claro.
       loadBpmn(requireString(xml, "xml"));
       return summarizeBpmn(xml);
+    },
+  },
+
+  {
+    name: "score_bpmn",
+    description:
+      "Calcula un score 0-100 para un modelo BPMN basado en buenas prácticas (estructura, nombres, " +
+      "documentación, lógica). Devuelve el score, categorías detalladas y recomendaciones específicas " +
+      "para mejorar hasta 100.",
+    inputSchema: {
+      type: "object",
+      properties: { xml: XML_PROPERTY },
+      required: ["xml"],
+      additionalProperties: false,
+    },
+    handler: ({ xml }) => scoreBpmn(requireString(xml, "xml")),
+  },
+
+  {
+    name: "score_dmn",
+    description:
+      "Calcula un score 0-100 para una tabla DMN basado en estructura, calidad, política de decisión " +
+      "y completitud. Devuelve el score, análisis por categoría y recomendaciones para mejorarlo.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        xml: XML_PROPERTY,
+        domains: {
+          type: "object",
+          description:
+            "Valores posibles de cada entrada (opcional). Permite verificar huecos. " +
+            'Ejemplo: {"Tipo cliente": ["VIP", "Estándar"], "Importe": [500, 1500]}',
+          additionalProperties: {
+            type: "array",
+            items: { type: ["string", "number", "boolean"] },
+          },
+        },
+      },
+      required: ["xml"],
+      additionalProperties: false,
+    },
+    handler: ({ xml, domains }) => {
+      if (domains !== undefined && (domains === null || typeof domains !== "object" || Array.isArray(domains))) {
+        throw new Error('El argumento "domains" debe ser un objeto que asocia cada entrada a una lista de valores.');
+      }
+      return scoreDmn(requireString(xml, "xml"), domains ?? {});
     },
   },
 ];
