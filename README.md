@@ -118,6 +118,18 @@ Elige una de las dos opciones. Las dos usan la ruta absoluta a `src/index.js`.
 
 3. **Reinicia Claude Desktop por completo** (ciérralo desde la bandeja del sistema, no solo la ventana). Al volver a abrirlo, en el chat aparecerá el icono de herramientas con las cinco herramientas de `bpmn-dmn`.
 
+### Opción A bis: instalar el paquete `.mcpb` (sin Node.js)
+
+Si no quieres instalar Node.js ni editar ficheros de configuración, usa el paquete `bpmn-dmn-mcp.mcpb`. Incluye su propio runtime de Node.
+
+1. Descarga `bpmn-dmn-mcp.mcpb`. El paquete se adjunta a cada release del repositorio (todavía no hay ninguna publicada; de momento te lo pasa quien lo haya generado).
+2. Abre Claude Desktop y ve a **Configuración → Extensiones → Opciones avanzadas → Instalar extensión…**. También puedes hacer doble clic en el fichero o arrastrarlo a la ventana de Claude.
+3. Revisa los permisos y pulsa **Instalar**. Reinicia Claude Desktop si lo pide.
+
+Esta opción solo sirve para Claude Desktop. Si tu organización tiene desactivada la instalación de extensiones, usa la opción A o la B.
+
+Para generar el paquete tú mismo, con la CLI oficial de MCPB (`npm install -g @anthropic-ai/mcpb`), ejecuta `mcpb validate manifest.json` y después `mcpb pack` desde la carpeta del proyecto.
+
 ### Opción B: Claude Code
 
 Desde la carpeta del proyecto o desde cualquier sitio, ejecuta:
