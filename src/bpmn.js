@@ -87,7 +87,9 @@ export class BpmnError extends Error {
  * @property {Map<string,BpmnNode>} nodes Nodos de flujo por id.
  * @property {Map<string,BpmnFlow>} flows Flujos de secuencia por id.
  * @property {{id:string|null,name:string,isExecutable:boolean,element:import('./xml.js').XmlElement}[]} processes
- * @property {{owner:string,ref:string}[]} diagramRefs Referencias bpmnElement de las formas del diagrama.
+ * @property {{owner:string,ref:string}[]} diagramRefs Referencias bpmnElement de las formas y conectores del diagrama.
+ * @property {Set<string>} shapeRefs Elementos que tienen una forma (BPMNShape) en el diagrama.
+ * @property {Set<string>} edgeRefs Elementos que tienen un conector (BPMNEdge) en el diagrama.
  * @property {{id:string|null,name:string,processRef:string|null}[]} participants Pools.
  * @property {{id:string|null,name:string,nodeIds:string[]}[]} lanes Carriles y nodos que contienen.
  */
@@ -122,6 +124,8 @@ export function indexBpmn(root) {
     flows: new Map(),
     processes: [],
     diagramRefs: [],
+    shapeRefs: new Set(),
+    edgeRefs: new Set(),
     participants: [],
     lanes: [],
   };
@@ -188,7 +192,10 @@ export function indexBpmn(root) {
     }
 
     if ((tag === "BPMNShape" || tag === "BPMNEdge") && element.attributes.bpmnElement !== undefined) {
-      index.diagramRefs.push({ owner: id ?? tag, ref: element.attributes.bpmnElement });
+      const ref = element.attributes.bpmnElement;
+      index.diagramRefs.push({ owner: id ?? tag, ref });
+      if (tag === "BPMNShape") index.shapeRefs.add(ref);
+      else index.edgeRefs.add(ref);
     }
 
     for (const child of element.children) visit(child, currentProcess);
@@ -221,6 +228,8 @@ export function indexBpmn(root) {
  * Avisos (el modelo sigue siendo válido):
  *  - BPM-V009 el proceso no tiene evento de inicio.
  *  - BPM-V010 incoming/outgoing no coincide con el flujo real.
+ *  - BPM-V011 un flujo no tiene conector (BPMNEdge) en un diagrama que sí existe.
+ *  - BPM-V012 un nodo no tiene forma (BPMNShape) en un diagrama que sí existe.
  *
  * @param {string} xml
  * @returns {{valid:boolean, errors:Array<object>, warnings:Array<object>, stats:{processes:number, flowNodes:number, sequenceFlows:number}}}
@@ -325,6 +334,31 @@ export function validateBpmn(xml) {
         elementId: owner,
         message: `El diagrama referencia "${ref}" en "${owner}", pero ese elemento no existe.`,
       });
+    }
+  }
+
+  // Si el modelo incluye diagrama, cada flujo debe tener su conector dibujado
+  // y cada nodo su forma. Sin diagrama no se comprueba (es opcional en BPMN).
+  if (index.diagramRefs.length > 0) {
+    for (const flow of index.flows.values()) {
+      if (!index.edgeRefs.has(flow.id)) {
+        warnings.push({
+          code: "BPM-V011",
+          severity: "warning",
+          elementId: flow.id,
+          message: `El flujo "${flow.id}" no tiene conector (BPMNEdge) en el diagrama: no se dibujará.`,
+        });
+      }
+    }
+    for (const node of index.nodes.values()) {
+      if (!index.shapeRefs.has(node.id)) {
+        warnings.push({
+          code: "BPM-V012",
+          severity: "warning",
+          elementId: node.id,
+          message: `El elemento "${node.id}" no tiene forma (BPMNShape) en el diagrama.`,
+        });
+      }
     }
   }
 

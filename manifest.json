@@ -2,7 +2,7 @@
   "manifest_version": "0.3",
   "name": "bpmn-dmn-mcp",
   "display_name": "BPMN y DMN",
-  "version": "0.4.0",
+  "version": "1.0.0",
   "description": "Valida, revisa y evalúa modelos BPMN 2.0 y tablas de decisión DMN.",
   "long_description": "Servidor MCP local para trabajar con procesos BPMN 2.0 y tablas de decisión DMN. Permite validar la estructura de un modelo, revisar buenas prácticas con el linter (BPM-Lxxx), resumir un proceso con sus caminos posibles, validar tablas de decisión (solapamientos y huecos) y evaluar una decisión con datos concretos. No necesita conexión a Internet ni instalar dependencias.",
   "author": {
@@ -33,7 +33,7 @@
   ],
   "tools_generated": false,
   "compatibility": {
-    "platforms": ["darwin", "win32"],
+    "platforms": ["darwin", "win32", "linux"],
     "runtimes": {
       "node": ">=20.0.0"
     }

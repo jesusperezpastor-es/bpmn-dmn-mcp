@@ -9,7 +9,7 @@ Adjunta un fichero `.bpmn` o `.dmn` a Claude y obtén:
 - 📋 Resumen del proceso
 - ⚖️ Evaluación de decisiones
 
-> **v0.4.0** • Sin dependencias externas • Solo Node.js 20+
+> **v1.0.0** • Sin dependencias externas • Solo Node.js 20+
 
 ---
 
@@ -50,7 +50,7 @@ Los modelos de procesos y decisiones contienen la lógica de negocio crítica. L
 
 | Herramienta | Qué hace | Entrada | Resultado |
 |---|---|---|---|
-| **`score_bpmn`** | Score 0-100 de BPMN | XML del `.bpmn` | Score por categoría (Estructura, Nombres, Lógica, Mejoras) + recomendaciones exactas |
+| **`score_bpmn`** | Score 0-100 de BPMN | XML del `.bpmn` | Score por categoría (Estructura y diagrama, Nombres, Lógica, Mejoras y documentación) + recomendaciones exactas |
 | **`score_dmn`** | Score 0-100 de DMN | XML del `.dmn` + dominios (opcional) | Score por categoría (Estructura, Calidad, Completitud) + análisis de solapamientos y huecos |
 
 ### **Validación y análisis**
@@ -185,24 +185,24 @@ Estadísticas:
 
 **Input:**
 ```
-Adjunta: solicitud-aprobacion.bpmn
+Adjunta: revision-con-fallos.bpmn
 "Dame un score de este proceso"
 ```
 
-**Output:**
+**Output (resultado real sobre el ejemplo incluido):**
 ```
-📊 Score: 72/100
+⚠️ Aceptable. Puntuación: 61/100
 
 Desglose:
-- Estructura (40): 35/40 → Válido pero falta evento de fin
-- Nombres (30): 20/30 → 2 tareas sin nombre
-- Lógica (20): 12/20 → Flujo sin condición en pasarela
-- Mejoras (10): 5/10 → Falta documentación
+- Estructura (40): 24/40 → 2 nodos no alcanzables, evento de fin con salidas, evento de inicio con entradas, sin diagrama
+- Nombres (30): 16/30 → 1 tarea sin nombre, 1 pasarela sin nombre, 2 flujos sin condición
+- Lógica (20): 17/20 → 1 flujo duplicado, 1 nodo sin salida
+- Mejoras y documentación (10): 4/10 → Sin documentación, 10 avisos de lint
 
 🎯 Top 3 mejoras para llegar a 100:
-1. Añade nombres a Task_1 y Task_3
-2. Añade condición al flujo Flow_5
-3. Documenta el proceso
+1. Nombra las pasarelas con la pregunta que decide el camino: G1
+2. Los eventos de fin no pueden tener flujos salientes. Elimina los flujos de: E1
+3. Los eventos de inicio no pueden tener flujos entrantes. Elimina los flujos de: S1
 ```
 
 ### **Ejemplo 3: Evaluar una decisión DMN**
@@ -233,46 +233,51 @@ Resultado: Descuento = 15%
 
 Calcula un score 0-100 basado en 4 categorías:
 
-**1. Estructura (40%)**
-- ✅ XML válido y bien formado
-- ✅ Proceso tiene evento de inicio
-- ✅ Proceso tiene evento de fin
-- ✅ Todos los nodos son alcanzables
-- ✅ No hay eventos de fin con salidas
-- ✅ No hay eventos de inicio con entradas
+**1. Estructura y diagrama (40%)**
+- ✅ XML válido y bien formado (12)
+- ✅ Proceso tiene evento de inicio (4) y evento de fin (4)
+- ✅ Todos los nodos son alcanzables (5)
+- ✅ No hay eventos de fin con salidas, ni de inicio con entradas (5 + 5)
+- ✅ El diagrama dibuja todas las formas y conectores (5)
 
-**2. Nombres y documentación (30%)**
-- ✅ Todas las tareas tienen nombre
-- ✅ Todos los eventos tienen nombre
-- ✅ Pasarelas con múltiples salidas tienen nombre
-- ✅ Todas las salidas condicionales tienen expresión
+**2. Nombres (30%)**
+- ✅ Todas las tareas tienen nombre (10)
+- ✅ Todos los eventos tienen nombre (8)
+- ✅ Pasarelas con múltiples salidas tienen nombre (7)
+- ✅ Todas las salidas condicionales tienen expresión (5)
 
 **3. Lógica (20%)**
-- ✅ No hay flujos duplicados
-- ✅ Todos los nodos (excepto fin) tienen salida
+- ✅ No hay flujos duplicados (10)
+- ✅ Todos los nodos (excepto fin) tienen salida (10)
 
-**4. Mejoras (10%)**
-- ✅ Proceso claramente definido
-- ✅ Pocos problemas de linting
+**4. Mejoras y documentación (10%)**
+- ✅ Proceso con punto final claro (4)
+- ✅ Proceso documentado con `bpmn:documentation` (3)
+- ✅ Pocos avisos de `lint_bpmn` (3)
 
-**Ejemplo de respuesta:**
+**Cómo se puntúa**
+- Cada criterio aporta puntos sobre su peso. Si falla un elemento de un conjunto, pierde solo su parte proporcional: 1 tarea sin nombre de 4, con peso 10, consigue 7,5 puntos.
+- Un modelo sin diagrama pierde el peso del diagrama (5). Si el diagrama existe, solo se penalizan los flujos y nodos sin conector o forma.
+- El desglose siempre suma el score final, y las recomendaciones salen ordenadas por puntos perdidos.
+
+**Ejemplo de respuesta** (`revision-con-fallos.bpmn`, extracto):
 ```json
 {
-  "score": 85,
+  "score": 61,
   "maxScore": 100,
   "categories": {
-    "structure": {
-      "score": 35,
-      "max": 40,
+    "naming": {
+      "label": "Nombres",
+      "score": 16,
+      "max": 30,
       "items": [
-        { "issue": "✅ Modelo estructuralmente válido", "points": 15, "severity": "ok" },
-        { "issue": "❌ 1 nodo no alcanzable (Task_5)", "points": -5, "severity": "high", "fix": "Conecta Task_5 al flujo principal o elimínalo" }
+        { "issue": "1 tarea(s) sin nombre", "points": 7.5, "max": 10, "severity": "high", "fix": "Añade nombres descriptivos (verbo + objeto) a: T1" }
       ]
     }
   },
   "summary": {
-    "level": "Bueno",
-    "recommendation": "✅ Bueno: Tu modelo está bueno. Implementa 2 de estas mejoras para subirlo a 100."
+    "level": "Aceptable",
+    "recommendation": "⚠️ Aceptable. Puntuación: 61/100. Implementa 3 de estas mejoras para subir la puntuación."
   }
 }
 ```
@@ -292,22 +297,31 @@ Calcula un score 0-100 basado en 3 categorías:
 - ✅ Resultados consistentes
 
 **3. Completitud (25%)**
-- ✅ Sin huecos (si se indican dominios)
-- ✅ Entradas documentadas
+- ✅ Sin huecos, si se indican dominios (15)
+- ✅ Todas las entradas tienen etiqueta `label` (10)
 
-**Ejemplo de respuesta:**
+**Sin dominios** no se pueden verificar los huecos. Esos 15 puntos se excluyen: la completitud pasa a valer 10 y el score se escala a 100 sobre los 85 puntos verificables. El campo `note` lo indica. Para comprobar huecos, pasa `domains`.
+
+**Ejemplo de respuesta** (`descuentos.dmn` con dominios, extracto):
 ```json
 {
-  "score": 90,
+  "score": 96,
   "maxScore": 100,
   "categories": {
-    "structure": { "score": 40, "max": 40 },
-    "quality": { "score": 32, "max": 35 },
-    "completeness": { "score": 18, "max": 25 }
+    "structure": { "label": "Estructura", "score": 40, "max": 40 },
+    "quality": { "label": "Calidad", "score": 35, "max": 35 },
+    "completeness": {
+      "label": "Completitud",
+      "score": 21,
+      "max": 25,
+      "items": [
+        { "issue": "2 combinación(es) sin cobertura (huecos)", "points": 11, "max": 15, "severity": "high" }
+      ]
+    }
   },
   "summary": {
     "level": "Excelente",
-    "recommendation": "🌟 Excelente: Tu tabla está excelente."
+    "recommendation": "🌟 Excelente. Puntuación: 96/100. Implementa 1 de estas mejoras para subir la puntuación."
   }
 }
 ```
@@ -327,6 +341,8 @@ Calcula un score 0-100 basado en 3 categorías:
 | BPM-V008 | Una forma referencia elemento inexistente |
 | BPM-V009 | El proceso no tiene evento de inicio |
 | BPM-V010 | `incoming`/`outgoing` no coinciden con flujo real |
+| BPM-V011 | *Aviso*: un flujo no tiene conector (`BPMNEdge`) en el diagrama, si el modelo tiene diagrama |
+| BPM-V012 | *Aviso*: un nodo no tiene forma (`BPMNShape`) en el diagrama, si el modelo tiene diagrama |
 
 ### **lint_bpmn: Buenas prácticas**
 
@@ -480,6 +496,7 @@ npm run remove        # Desregistrar de Claude
 - [x] v0.2: `lint_bpmn` con reglas configurables
 - [x] v0.3: `validate_dmn` con solapamientos y huecos
 - [x] v0.4: `evaluate_dmn`, `summarize_process`, scoring
+- [x] v1.0: scoring corregido (penalizaciones proporcionales), avisos de diagrama BPM-V011/V012, documentación puntuada
 - [ ] v1.0: Publicación en registro de MCP
 
 ---

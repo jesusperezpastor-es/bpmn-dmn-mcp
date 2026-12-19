@@ -4,10 +4,14 @@
   - Tres carriles (Solicitante, Responsable, Finanzas).
   - Una bifurcación por importe, con condiciones y una salida por defecto.
   - Una regla de negocio (businessRuleTask) que invoca la decisión "Descuento" de descuentos.dmn.
-  Pasa `validate_bpmn`, `lint_bpmn` sin avisos y `summarize_process` lo describe completo.
+  - Diagrama completo: todas las formas y conectores dibujados, y proceso documentado.
+  Pasa `validate_bpmn`, `lint_bpmn` sin avisos, obtiene 100/100 con `score_bpmn` y
+  `summarize_process` lo describe completo.
 -->
 <bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"
                   xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI"
+                  xmlns:dc="http://www.omg.org/spec/DD/20100524/DC"
+                  xmlns:di="http://www.omg.org/spec/DD/20100524/DI"
                   id="Definiciones-aprobacion"
                   targetNamespace="http://ejemplos.bpmn-dmn-mcp">
   <bpmn:collaboration id="Colaboracion">
@@ -15,6 +19,7 @@
   </bpmn:collaboration>
 
   <bpmn:process id="Aprobacion" name="Aprobación de solicitud de compra" isExecutable="true">
+    <bpmn:documentation>Aprueba las solicitudes de compra según su importe. Responsable del proceso: Compras. Alcance: solicitudes recibidas por el portal interno.</bpmn:documentation>
     <bpmn:laneSet id="Carriles">
       <bpmn:lane id="Carril-solicitante" name="Solicitante">
         <bpmn:flowNodeRef>S1</bpmn:flowNodeRef>
@@ -79,13 +84,58 @@
 
   <bpmndi:BPMNDiagram id="Diagrama">
     <bpmndi:BPMNPlane id="Plano" bpmnElement="Aprobacion">
-      <bpmndi:BPMNShape id="Forma-S1" bpmnElement="S1" />
-      <bpmndi:BPMNShape id="Forma-T1" bpmnElement="T1" />
-      <bpmndi:BPMNShape id="Forma-G1" bpmnElement="G1" />
-      <bpmndi:BPMNShape id="Forma-T2" bpmnElement="T2" />
-      <bpmndi:BPMNShape id="Forma-T3" bpmnElement="T3" />
-      <bpmndi:BPMNShape id="Forma-T4" bpmnElement="T4" />
-      <bpmndi:BPMNShape id="Forma-E1" bpmnElement="E1" />
+      <bpmndi:BPMNShape id="Forma-S1" bpmnElement="S1">
+        <dc:Bounds x="152" y="182" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Forma-T1" bpmnElement="T1">
+        <dc:Bounds x="240" y="160" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Forma-G1" bpmnElement="G1">
+        <dc:Bounds x="385" y="175" width="50" height="50" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Forma-T2" bpmnElement="T2">
+        <dc:Bounds x="480" y="60" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Forma-T3" bpmnElement="T3">
+        <dc:Bounds x="520" y="200" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Forma-T4" bpmnElement="T4">
+        <dc:Bounds x="680" y="200" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Forma-E1" bpmnElement="E1">
+        <dc:Bounds x="832" y="222" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="Conector-F1" bpmnElement="F1">
+        <di:waypoint x="188" y="200" />
+        <di:waypoint x="240" y="200" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Conector-F2" bpmnElement="F2">
+        <di:waypoint x="340" y="200" />
+        <di:waypoint x="385" y="200" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Conector-F3" bpmnElement="F3">
+        <di:waypoint x="410" y="225" />
+        <di:waypoint x="410" y="240" />
+        <di:waypoint x="520" y="240" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Conector-F4" bpmnElement="F4">
+        <di:waypoint x="410" y="175" />
+        <di:waypoint x="410" y="100" />
+        <di:waypoint x="480" y="100" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Conector-F5" bpmnElement="F5">
+        <di:waypoint x="580" y="100" />
+        <di:waypoint x="600" y="100" />
+        <di:waypoint x="600" y="200" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Conector-F6" bpmnElement="F6">
+        <di:waypoint x="620" y="240" />
+        <di:waypoint x="680" y="240" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Conector-F7" bpmnElement="F7">
+        <di:waypoint x="780" y="240" />
+        <di:waypoint x="832" y="240" />
+      </bpmndi:BPMNEdge>
     </bpmndi:BPMNPlane>
   </bpmndi:BPMNDiagram>
 </bpmn:definitions>

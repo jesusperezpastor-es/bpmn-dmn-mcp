@@ -1,6 +1,6 @@
 {
   "name": "bpmn-dmn-mcp",
-  "version": "0.4.0",
+  "version": "1.0.0",
   "description": "Servidor MCP para validar, revisar y evaluar modelos BPMN 2.0 y tablas de decisión DMN",
   "type": "module",
   "main": "src/index.js",
@@ -21,7 +21,7 @@
   ],
   "scripts": {
     "start": "node src/index.js",
-    "test": "node --test \"test/**/*.test.js\"",
+    "test": "node --test",
     "setup": "node setup-claude.js",
     "remove": "node remove-claude.js"
   },

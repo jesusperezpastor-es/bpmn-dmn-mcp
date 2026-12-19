@@ -161,8 +161,8 @@ export const TOOLS = [
   {
     name: "score_bpmn",
     description:
-      "Calcula un score 0-100 para un modelo BPMN basado en buenas prácticas (estructura, nombres, " +
-      "documentación, lógica). Devuelve el score, categorías detalladas y recomendaciones específicas " +
+      "Calcula un score 0-100 para un modelo BPMN basado en buenas prácticas (estructura y diagrama, " +
+      "nombres, lógica, documentación). Devuelve el score, categorías detalladas y recomendaciones específicas " +
       "para mejorar hasta 100.",
     inputSchema: {
       type: "object",
