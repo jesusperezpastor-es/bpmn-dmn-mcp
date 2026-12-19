@@ -1,12 +1,66 @@
 /**
  * Sistema de puntuación para modelos BPMN y DMN.
  * Calcula un score 0-100 con recomendaciones detalladas de mejora.
+ *
+ * Criterios comunes:
+ *  - Cada criterio aporta un elemento a su categoría con los puntos que consigue
+ *    (`points`) sobre su peso (`max`).
+ *  - Si falla un elemento de un conjunto, el criterio pierde solo su parte
+ *    proporcional: 1 tarea sin nombre de 4 con un peso de 10 consigue 7,5 puntos.
+ *  - El total es la suma de las categorías ya acotadas y redondeadas, así que el
+ *    desglose siempre cuadra con el score final.
  */
 
-import { loadBpmn, validateBpmn } from './bpmn.js';
+import { loadBpmn, validateBpmn, TASK_TAGS, EVENT_TAGS, GATEWAY_TAGS } from './bpmn.js';
 import { lintBpmn } from './lint.js';
 import { validateDmn, loadDecisions } from './dmn.js';
 import { parseLiteral } from './feel.js';
+import { childrenNamed } from './xml.js';
+
+/**
+ * Puntos que se pierden en un criterio de peso `weight` cuando fallan `bad` de
+ * `total` elementos. Sin elementos que comprobar, no se pierde nada.
+ * @returns {number} Valor positivo o cero.
+ */
+function lossOf(weight, bad, total) {
+  if (bad === 0 || total === 0) return 0;
+  return Math.round((weight * bad / total) * 10) / 10;
+}
+
+/**
+ * Añade un criterio a una categoría. Si no falla nada consigue su peso completo;
+ * si falla, consigue el peso menos la pérdida (proporcional, o `loss` si se indica)
+ * y registra la recomendación.
+ */
+function criterion(category, weight, spec) {
+  const { bad, total, okIssue, badIssue, fix, severity, loss } = spec;
+  if (bad === 0) {
+    category.items.push({ issue: `✅ ${okIssue}`, points: weight, max: weight, severity: 'ok' });
+  } else {
+    const lost = loss ?? lossOf(weight, bad, total);
+    category.items.push({
+      issue: badIssue,
+      points: Math.round((weight - lost) * 10) / 10,
+      max: weight,
+      severity,
+      fix,
+    });
+  }
+}
+
+/**
+ * Cierra las categorías: cada una queda acotada a [0, max] y redondeada.
+ * @returns {number} Suma de las puntuaciones de categoría (sobre la suma de sus máximos).
+ */
+function closeCategories(categories) {
+  let earned = 0;
+  for (const category of Object.values(categories)) {
+    const raw = category.items.reduce((sum, item) => sum + (item.points || 0), 0);
+    category.score = Math.round(Math.min(category.max, Math.max(0, raw)));
+    earned += category.score;
+  }
+  return earned;
+}
 
 /**
  * Calcula el score de un modelo BPMN (0-100)
@@ -15,264 +69,214 @@ import { parseLiteral } from './feel.js';
  */
 export function scoreBpmn(xml) {
   const categories = {
-    structure: { max: 40, items: [] },
-    naming: { max: 30, items: [] },
-    logic: { max: 20, items: [] },
-    improvements: { max: 10, items: [] },
+    structure: { label: 'Estructura', max: 40, items: [] },
+    naming: { label: 'Nombres', max: 30, items: [] },
+    logic: { label: 'Lógica', max: 20, items: [] },
+    improvements: { label: 'Mejoras y documentación', max: 10, items: [] },
   };
-
-  let totalScore = 100;
 
   try {
     const bpmn = loadBpmn(xml);
     const validation = validateBpmn(xml);
     const linting = lintBpmn(xml);
 
+    const find = (rule) => linting.findings.filter((f) => f.rule === rule);
+    const ids = (list) => list.map((item) => item.id ?? item.elementId).join(', ');
+    const nodes = [...bpmn.nodes.values()];
+    const flows = [...bpmn.flows.values()];
+    const hasDiagram = bpmn.diagramRefs.length > 0;
+
+    const outCount = new Map();
+    for (const flow of flows) outCount.set(flow.sourceRef, (outCount.get(flow.sourceRef) ?? 0) + 1);
+
     // === ESTRUCTURA (40 puntos) ===
+    const starts = nodes.filter((n) => n.tag === 'startEvent');
+    const ends = nodes.filter((n) => n.tag === 'endEvent');
 
-    // 1. Validez básica
-    if (!validation.valid) {
-      categories.structure.items.push({
-        issue: 'El modelo tiene errores de estructura',
-        points: -15,
-        fix: `Corrige estos errores: ${validation.errors.map((e) => `${e.code}: ${e.message}`).join('; ')}`,
-        severity: 'critical',
-      });
-    } else {
-      categories.structure.items.push({
-        issue: '✅ Modelo estructuralmente válido',
-        points: 15,
-        severity: 'ok',
-      });
-    }
+    criterion(categories.structure, 12, {
+      bad: validation.valid ? 0 : 1,
+      total: 1,
+      okIssue: 'Modelo estructuralmente válido',
+      badIssue: 'El modelo tiene errores de estructura',
+      fix: validation.valid
+        ? undefined
+        : `Corrige estos errores: ${validation.errors.map((e) => `${e.code}: ${e.message}`).join('; ')}`,
+      severity: 'critical',
+    });
 
-    // 2. Tiene evento de inicio
-    const hasStartEvent = [...bpmn.nodes.values()].some((n) => n.tag === 'startEvent');
-    if (hasStartEvent) {
-      categories.structure.items.push({
-        issue: '✅ Proceso tiene evento de inicio',
-        points: 5,
-        severity: 'ok',
-      });
-    } else {
-      categories.structure.items.push({
-        issue: 'El proceso no tiene evento de inicio',
-        points: -5,
-        fix: 'Añade un evento de inicio (círculo pequeño sin relleno)',
-        severity: 'critical',
-      });
-    }
+    criterion(categories.structure, 4, {
+      bad: starts.length > 0 ? 0 : 1,
+      total: 1,
+      okIssue: 'Proceso tiene evento de inicio',
+      badIssue: 'El proceso no tiene evento de inicio',
+      fix: 'Añade un evento de inicio (círculo pequeño sin relleno)',
+      severity: 'critical',
+    });
 
-    // 3. Tiene evento de fin
-    const hasEndEvent = [...bpmn.nodes.values()].some((n) => n.tag === 'endEvent');
-    if (hasEndEvent) {
-      categories.structure.items.push({
-        issue: '✅ Proceso tiene evento de fin',
-        points: 5,
-        severity: 'ok',
-      });
-    } else {
-      categories.structure.items.push({
-        issue: 'El proceso no tiene evento de fin',
-        points: -5,
-        fix: 'Añade un evento de fin (círculo pequeño lleno de negro)',
-        severity: 'critical',
-      });
-    }
+    criterion(categories.structure, 4, {
+      bad: ends.length > 0 ? 0 : 1,
+      total: 1,
+      okIssue: 'Proceso tiene evento de fin',
+      badIssue: 'El proceso no tiene evento de fin',
+      fix: 'Añade un evento de fin (círculo pequeño lleno de negro)',
+      severity: 'critical',
+    });
 
-    // 4. Todos los nodos son alcanzables
-    const unreachableNodes = linting.findings.filter((f) => f.rule === 'BPM-L005');
-    if (unreachableNodes.length === 0) {
-      categories.structure.items.push({
-        issue: '✅ Todos los nodos son alcanzables',
-        points: 5,
-        severity: 'ok',
-      });
-    } else {
-      categories.structure.items.push({
-        issue: `${unreachableNodes.length} nodo(s) no alcanzable(s)`,
-        points: -8,
-        fix: `Elimina o conecta estos nodos al flujo principal: ${unreachableNodes.map((f) => f.elementId).join(', ')}`,
-        severity: 'high',
-      });
-    }
+    const unreachable = find('BPM-L005');
+    criterion(categories.structure, 5, {
+      bad: unreachable.length,
+      total: nodes.length,
+      okIssue: 'Todos los nodos son alcanzables',
+      badIssue: `${unreachable.length} nodo(s) no alcanzable(s)`,
+      fix: `Elimina o conecta estos nodos al flujo principal: ${ids(unreachable)}`,
+      severity: 'high',
+    });
 
-    // 5. No hay eventos de fin con salidas
-    const endEventsWithOutgoing = linting.findings.filter((f) => f.rule === 'BPM-L007');
-    if (endEventsWithOutgoing.length === 0) {
-      categories.structure.items.push({
-        issue: '✅ Los eventos de fin no tienen salidas',
-        points: 5,
-        severity: 'ok',
-      });
-    } else {
-      categories.structure.items.push({
-        issue: `${endEventsWithOutgoing.length} evento(s) de fin con salidas`,
-        points: -10,
-        fix: 'Los eventos de fin no pueden tener flujos salientes. Elimina los flujos.',
-        severity: 'critical',
-      });
-    }
+    const endsWithOutgoing = find('BPM-L007');
+    criterion(categories.structure, 5, {
+      bad: endsWithOutgoing.length,
+      total: ends.length,
+      okIssue: 'Los eventos de fin no tienen salidas',
+      badIssue: `${endsWithOutgoing.length} evento(s) de fin con salidas`,
+      fix: `Los eventos de fin no pueden tener flujos salientes. Elimina los flujos de: ${ids(endsWithOutgoing)}`,
+      severity: 'critical',
+    });
 
-    // 6. No hay eventos de inicio con entradas
-    const startEventsWithIncoming = linting.findings.filter((f) => f.rule === 'BPM-L008');
-    if (startEventsWithIncoming.length === 0) {
-      categories.structure.items.push({
-        issue: '✅ Los eventos de inicio no tienen entradas',
-        points: 5,
-        severity: 'ok',
-      });
-    } else {
-      categories.structure.items.push({
-        issue: `${startEventsWithIncoming.length} evento(s) de inicio con entradas`,
-        points: -10,
-        fix: 'Los eventos de inicio no pueden tener flujos entrantes. Elimina los flujos.',
-        severity: 'critical',
-      });
-    }
+    const startsWithIncoming = find('BPM-L008');
+    criterion(categories.structure, 5, {
+      bad: startsWithIncoming.length,
+      total: starts.length,
+      okIssue: 'Los eventos de inicio no tienen entradas',
+      badIssue: `${startsWithIncoming.length} evento(s) de inicio con entradas`,
+      fix: `Los eventos de inicio no pueden tener flujos entrantes. Elimina los flujos de: ${ids(startsWithIncoming)}`,
+      severity: 'critical',
+    });
 
-    // === NOMBRES Y DOCUMENTACIÓN (30 puntos) ===
+    // Diagrama: solo se exige si el modelo lo incluye; sin diagrama se descuenta el peso entero.
+    const missingEdges = flows.filter((f) => !bpmn.edgeRefs.has(f.id)).map((f) => f.id);
+    const missingShapes = nodes.filter((n) => !bpmn.shapeRefs.has(n.id)).map((n) => n.id);
+    const missingDi = [...missingEdges, ...missingShapes];
+    criterion(categories.structure, 5, {
+      bad: hasDiagram ? missingDi.length : 1,
+      total: hasDiagram ? flows.length + nodes.length : 1,
+      okIssue: 'El diagrama dibuja todos los elementos y conectores',
+      badIssue: hasDiagram
+        ? `${missingDi.length} elemento(s) sin forma o conector en el diagrama`
+        : 'El modelo no incluye diagrama (BPMNDiagram)',
+      fix: hasDiagram
+        ? `Dibuja la forma o el conector de: ${missingDi.join(', ')}`
+        : 'Añade el diagrama (BPMNDiagram) con formas y conectores para que el proceso se vea.',
+      severity: 'medium',
+    });
 
-    // 1. Tareas con nombre
-    const tasksWithoutName = linting.findings.filter((f) => f.rule === 'BPM-L001');
-    if (tasksWithoutName.length === 0) {
-      categories.naming.items.push({
-        issue: '✅ Todas las tareas tienen nombre',
-        points: 10,
-        severity: 'ok',
-      });
-    } else {
-      categories.naming.items.push({
-        issue: `${tasksWithoutName.length} tarea(s) sin nombre`,
-        points: -10,
-        fix: `Añade nombres descriptivos a: ${tasksWithoutName.map((f) => f.elementId).join(', ')}`,
-        severity: 'high',
-      });
-    }
+    // === NOMBRES (30 puntos) ===
+    const tasks = nodes.filter((n) => TASK_TAGS.has(n.tag));
+    const events = nodes.filter((n) => EVENT_TAGS.has(n.tag));
+    const branching = nodes.filter((n) => GATEWAY_TAGS.has(n.tag) && (outCount.get(n.id) ?? 0) > 1);
+    const conditionalIds = new Set(
+      nodes
+        .filter((n) => (n.tag === 'exclusiveGateway' || n.tag === 'inclusiveGateway') && (outCount.get(n.id) ?? 0) > 1)
+        .map((n) => n.id),
+    );
+    const defaultFlowOf = new Map(nodes.map((n) => [n.id, n.element.attributes.default]));
+    const conditionalFlows = flows.filter((f) => conditionalIds.has(f.sourceRef) && f.id !== defaultFlowOf.get(f.sourceRef));
 
-    // 2. Eventos con nombre
-    const eventsWithoutName = linting.findings.filter((f) => f.rule === 'BPM-L002');
-    if (eventsWithoutName.length === 0) {
-      categories.naming.items.push({
-        issue: '✅ Todos los eventos tienen nombre',
-        points: 8,
-        severity: 'ok',
-      });
-    } else {
-      categories.naming.items.push({
-        issue: `${eventsWithoutName.length} evento(s) sin nombre`,
-        points: -6,
-        fix: `Añade nombres a: ${eventsWithoutName.map((f) => f.elementId).join(', ')}`,
-        severity: 'medium',
-      });
-    }
+    const unnamedTasks = find('BPM-L001');
+    criterion(categories.naming, 10, {
+      bad: unnamedTasks.length,
+      total: tasks.length,
+      okIssue: 'Todas las tareas tienen nombre',
+      badIssue: `${unnamedTasks.length} tarea(s) sin nombre`,
+      fix: `Añade nombres descriptivos (verbo + objeto) a: ${ids(unnamedTasks)}`,
+      severity: 'high',
+    });
 
-    // 3. Pasarelas con nombre (si tienen múltiples salidas)
-    const gatewaysWithoutName = linting.findings.filter((f) => f.rule === 'BPM-L003');
-    if (gatewaysWithoutName.length === 0) {
-      categories.naming.items.push({
-        issue: '✅ Pasarelas con múltiples salidas tienen nombre',
-        points: 7,
-        severity: 'ok',
-      });
-    } else {
-      categories.naming.items.push({
-        issue: `${gatewaysWithoutName.length} pasarela(s) sin nombre`,
-        points: -5,
-        fix: `Nombra las pasarelas: ${gatewaysWithoutName.map((f) => f.elementId).join(', ')}`,
-        severity: 'medium',
-      });
-    }
+    const unnamedEvents = find('BPM-L002');
+    criterion(categories.naming, 8, {
+      bad: unnamedEvents.length,
+      total: events.length,
+      okIssue: 'Todos los eventos tienen nombre',
+      badIssue: `${unnamedEvents.length} evento(s) sin nombre`,
+      fix: `Añade nombres a los eventos: ${ids(unnamedEvents)}`,
+      severity: 'medium',
+    });
 
-    // 4. Condiciones en salidas
-    const conditionsWithoutExpression = linting.findings.filter((f) => f.rule === 'BPM-L004');
-    if (conditionsWithoutExpression.length === 0) {
-      categories.naming.items.push({
-        issue: '✅ Todas las salidas condicionales tienen expresión',
-        points: 5,
-        severity: 'ok',
-      });
-    } else {
-      categories.naming.items.push({
-        issue: `${conditionsWithoutExpression.length} flujo(s) sin condición`,
-        points: -5,
-        fix: `Añade condiciones a los flujos de salida de pasarelas: ${conditionsWithoutExpression.map((f) => f.elementId).join(', ')}`,
-        severity: 'high',
-      });
-    }
+    const unnamedGateways = find('BPM-L003');
+    criterion(categories.naming, 7, {
+      bad: unnamedGateways.length,
+      total: branching.length,
+      okIssue: 'Pasarelas con múltiples salidas tienen nombre',
+      badIssue: `${unnamedGateways.length} pasarela(s) sin nombre`,
+      fix: `Nombra las pasarelas con la pregunta que decide el camino: ${ids(unnamedGateways)}`,
+      severity: 'medium',
+    });
+
+    const unconditional = find('BPM-L004');
+    criterion(categories.naming, 5, {
+      bad: unconditional.length,
+      total: conditionalFlows.length,
+      okIssue: 'Todas las salidas condicionales tienen expresión',
+      badIssue: `${unconditional.length} flujo(s) sin condición en una bifurcación`,
+      fix: `Añade condición a cada salida de la pasarela, o marca una como salida por defecto (atributo default): ${ids(unconditional)}`,
+      severity: 'high',
+    });
 
     // === LÓGICA (20 puntos) ===
+    const duplicates = find('BPM-L010');
+    criterion(categories.logic, 10, {
+      bad: duplicates.length,
+      total: flows.length,
+      okIssue: 'Sin flujos duplicados',
+      badIssue: `${duplicates.length} flujo(s) duplicado(s)`,
+      fix: `Elimina los flujos duplicados: ${ids(duplicates)}`,
+      severity: 'high',
+    });
 
-    // 1. No hay duplicación de flujos
-    const duplicateFlows = linting.findings.filter((f) => f.rule === 'BPM-L010');
-    if (duplicateFlows.length === 0) {
-      categories.logic.items.push({
-        issue: '✅ Sin flujos duplicados',
-        points: 10,
-        severity: 'ok',
-      });
-    } else {
-      categories.logic.items.push({
-        issue: `${duplicateFlows.length} pares de flujos duplicados`,
-        points: -8,
-        fix: `Elimina los flujos duplicados: ${duplicateFlows.map((f) => f.elementId).join(', ')}`,
-        severity: 'high',
-      });
-    }
+    const deadEnds = find('BPM-L006');
+    criterion(categories.logic, 10, {
+      bad: deadEnds.length,
+      total: nodes.filter((n) => n.tag !== 'endEvent').length,
+      okIssue: 'Todos los nodos (excepto fin) tienen salida',
+      badIssue: `${deadEnds.length} nodo(s) sin salida (que no es de fin)`,
+      fix: `Conecta estos nodos o hazlos de fin: ${ids(deadEnds)}`,
+      severity: 'high',
+    });
 
-    // 2. Nodos con salida
-    const nodesWithoutOutgoing = linting.findings.filter((f) => f.rule === 'BPM-L006');
-    if (nodesWithoutOutgoing.length === 0) {
-      categories.logic.items.push({
-        issue: '✅ Todos los nodos (excepto fin) tienen salida',
-        points: 10,
-        severity: 'ok',
-      });
-    } else {
-      categories.logic.items.push({
-        issue: `${nodesWithoutOutgoing.length} nodo(s) sin salida (que no es de fin)`,
-        points: -10,
-        fix: `Conecta estos nodos o hazlos de fin: ${nodesWithoutOutgoing.map((f) => f.elementId).join(', ')}`,
-        severity: 'high',
-      });
-    }
+    // === MEJORAS Y DOCUMENTACIÓN (10 puntos) ===
+    const processesWithoutEnd = find('BPM-L009');
+    criterion(categories.improvements, 4, {
+      bad: processesWithoutEnd.length,
+      total: bpmn.processes.length,
+      okIssue: 'Proceso tiene punto final claro',
+      badIssue: 'Proceso sin evento de fin',
+      fix: 'Añade un evento de fin para dejar claro cómo termina el proceso',
+      severity: 'low',
+    });
 
-    // === MEJORAS (10 puntos) ===
+    const undocumented = bpmn.processes.filter(
+      (p) => !childrenNamed(p.element, 'documentation').some((d) => d.text.trim() !== ''),
+    );
+    criterion(categories.improvements, 3, {
+      bad: undocumented.length,
+      total: bpmn.processes.length,
+      okIssue: 'El proceso está documentado',
+      badIssue: 'El proceso no tiene documentación (bpmn:documentation)',
+      fix: 'Añade bpmn:documentation al proceso con su objetivo, alcance y responsable',
+      severity: 'low',
+    });
 
-    // 1. Proceso sin fin (warning)
-    const processWithoutEnd = linting.findings.filter((f) => f.rule === 'BPM-L009');
-    if (processWithoutEnd.length === 0) {
-      categories.improvements.items.push({
-        issue: '✅ Proceso tiene punto final claro',
-        points: 5,
-        severity: 'ok',
-      });
-    } else {
-      categories.improvements.items.push({
-        issue: 'Mejora: añadir evento de fin',
-        points: -3,
-        fix: 'Aunque no es crítico, añade un evento de fin para claridad',
-        severity: 'low',
-      });
-    }
-
-    // 2. Número de errores/avisos
     const totalIssues = linting.findings.length;
-    if (totalIssues <= 2) {
-      categories.improvements.items.push({
-        issue: '✅ Pocos problemas de linting',
-        points: 5,
-        severity: 'ok',
-      });
-    } else {
-      const deduction = Math.min(5, Math.floor(totalIssues / 3));
-      categories.improvements.items.push({
-        issue: `${totalIssues} problemas de linting encontrados`,
-        points: -deduction,
-        fix: 'Revisa el linting para mejorar la calidad del modelo',
-        severity: 'low',
-      });
-    }
+    const lintLoss = totalIssues <= 2 ? 0 : Math.min(3, Math.floor(totalIssues / 3));
+    const rules = [...new Set(linting.findings.map((f) => f.rule))].join(', ');
+    criterion(categories.improvements, 3, {
+      bad: lintLoss > 0 ? 1 : 0,
+      total: 1,
+      loss: lintLoss,
+      okIssue: 'Pocos problemas de linting',
+      badIssue: `${totalIssues} avisos de lint_bpmn`,
+      fix: `Revisa los avisos de lint_bpmn (${rules})`,
+      severity: 'low',
+    });
   } catch (err) {
     return {
       error: true,
@@ -282,41 +286,30 @@ export function scoreBpmn(xml) {
     };
   }
 
-  // Calcular puntuación final
-  for (const [cat, data] of Object.entries(categories)) {
-    let catScore = 0;
-    for (const item of data.items) {
-      catScore += item.points || 0;
-    }
-    // Nunca bajar de 0 en una categoría
-    categories[cat].score = Math.max(0, catScore);
-    totalScore = Math.max(0, totalScore + (catScore - data.max));
-  }
-
-  totalScore = Math.max(0, Math.min(100, totalScore));
-
+  const total = closeCategories(categories);
   return {
-    score: Math.round(totalScore),
+    score: total,
     maxScore: 100,
     categories,
-    summary: generateBpmnSummary(totalScore, categories),
+    summary: generateSummary(total, categories),
   };
 }
 
 /**
  * Calcula el score de una tabla DMN (0-100)
+ * Sin `domains` no se pueden comprobar huecos: esa parte (15 puntos) se excluye
+ * y el score se escala a 100 sobre los 85 puntos verificables, indicándolo en `note`.
  * @param {string} xml - Contenido del fichero DMN
  * @param {object} domains - Valores posibles de cada entrada (opcional)
  * @returns {object} - Score y recomendaciones
  */
 export function scoreDmn(xml, domains = {}) {
+  const hasDomains = Object.keys(domains).length > 0;
   const categories = {
-    structure: { max: 40, items: [] },
-    quality: { max: 35, items: [] },
-    completeness: { max: 25, items: [] },
+    structure: { label: 'Estructura', max: 40, items: [] },
+    quality: { label: 'Calidad', max: 35, items: [] },
+    completeness: { label: 'Completitud', max: hasDomains ? 25 : 10, items: [] },
   };
-
-  let totalScore = 100;
 
   try {
     const validation = validateDmn(xml, { domains });
@@ -325,89 +318,54 @@ export function scoreDmn(xml, domains = {}) {
     const decisions = loadDecisions(xml);
 
     // === ESTRUCTURA (40 puntos) ===
+    criterion(categories.structure, 20, {
+      bad: validation.valid ? 0 : 1,
+      total: 1,
+      okIssue: 'Tabla estructuralmente válida',
+      badIssue: 'La tabla tiene errores de estructura',
+      fix: validation.valid
+        ? undefined
+        : `Corrige estos errores: ${validation.errors.map((e) => `${e.code}: ${e.message}`).join('; ')}`,
+      severity: 'critical',
+    });
 
-    // 1. Validez básica
-    if (!validation.valid) {
-      categories.structure.items.push({
-        issue: 'La tabla tiene errores de estructura',
-        points: -20,
-        fix: `Corrige estos errores: ${validation.errors.map((e) => `${e.code}: ${e.message}`).join('; ')}`,
-        severity: 'critical',
-      });
-    } else {
-      categories.structure.items.push({
-        issue: '✅ Tabla estructuralmente válida',
-        points: 20,
-        severity: 'ok',
-      });
-    }
-
-    // 2. Tiene reglas
-    if (validation.decisions.length === 0) {
-      categories.structure.items.push({
-        issue: 'La tabla no tiene decisiones',
-        points: -20,
-        fix: 'Añade al menos una tabla de decisión',
-        severity: 'critical',
-      });
-    } else {
-      const totalRules = decisions.reduce((sum, d) => sum + (d.rules ? d.rules.length : 0), 0);
-      if (totalRules === 0) {
-        categories.structure.items.push({
-          issue: 'No hay reglas en las decisiones',
-          points: -20,
-          fix: 'Añade reglas a la tabla de decisión',
-          severity: 'critical',
-        });
-      } else {
-        categories.structure.items.push({
-          issue: `✅ Tabla tiene ${totalRules} regla(s)`,
-          points: 20,
-          severity: 'ok',
-        });
-      }
-    }
+    const totalRules = decisions.reduce((sum, d) => sum + (d.rules ? d.rules.length : 0), 0);
+    const noDecisions = validation.decisions.length === 0;
+    const noRules = !noDecisions && totalRules === 0;
+    criterion(categories.structure, 20, {
+      bad: noDecisions || noRules ? 1 : 0,
+      total: 1,
+      okIssue: `Tabla tiene ${totalRules} regla(s)`,
+      badIssue: noDecisions ? 'La tabla no tiene decisiones' : 'No hay reglas en las decisiones',
+      fix: noDecisions ? 'Añade al menos una tabla de decisión' : 'Añade reglas a la tabla de decisión',
+      severity: 'critical',
+    });
 
     // === CALIDAD (35 puntos) ===
-
-    // 1. Sin solapamientos críticos
-    let criticalOverlaps = 0;
     const overlaps = validation.warnings.filter((w) => w.code === 'DMN-V007' || w.code === 'DMN-V009');
-    if (overlaps.length > 0) {
-      criticalOverlaps = overlaps.filter((o) => o.code === 'DMN-V007').length;
-      categories.quality.items.push({
-        issue: `${overlaps.length} solapamiento(s) detectado(s)`,
-        points: -15,
-        fix: `Revisa las reglas que se solapan: ${overlaps.map((o) => o.message).join('; ')}`,
-        severity: criticalOverlaps > 0 ? 'critical' : 'medium',
-      });
-    } else {
-      categories.quality.items.push({
-        issue: '✅ Sin solapamientos de reglas',
-        points: 15,
-        severity: 'ok',
-      });
-    }
+    const criticalOverlaps = overlaps.filter((o) => o.code === 'DMN-V007').length;
+    criterion(categories.quality, 15, {
+      bad: overlaps.length > 0 ? 1 : 0,
+      total: 1,
+      okIssue: 'Sin solapamientos de reglas',
+      badIssue: `${overlaps.length} solapamiento(s) detectado(s)`,
+      fix: `Revisa las reglas que se solapan: ${overlaps.map((o) => o.message).join('; ')}`,
+      severity: criticalOverlaps > 0 ? 'critical' : 'medium',
+    });
 
-    // 2. Política de decisión apropiada
     const hitPolicies = validation.decisions.map((d) => d.hitPolicy || 'UNIQUE');
     const appropriatePolicies = hitPolicies.every((p) => ['UNIQUE', 'ANY', 'FIRST', 'PRIORITY'].includes(p));
-    if (appropriatePolicies) {
-      categories.quality.items.push({
-        issue: '✅ Políticas de decisión apropiadas',
-        points: 10,
-        severity: 'ok',
-      });
-    } else {
-      categories.quality.items.push({
-        issue: 'Política de decisión inusual',
-        points: -5,
-        fix: `Las políticas son: ${hitPolicies.join(', ')}. Considera usar UNIQUE, ANY, FIRST o PRIORITY`,
-        severity: 'low',
-      });
-    }
+    criterion(categories.quality, 10, {
+      bad: appropriatePolicies ? 0 : 1,
+      total: 1,
+      loss: 5,
+      okIssue: 'Políticas de decisión apropiadas',
+      badIssue: 'Política de decisión inusual',
+      fix: `Las políticas son: ${hitPolicies.join(', ')}. Considera usar UNIQUE, ANY, FIRST o PRIORITY`,
+      severity: 'low',
+    });
 
-    // 3. Resultados consistentes: para cada columna de salida, todas las reglas
+    // Resultados consistentes: para cada columna de salida, todas las reglas
     // deberían devolver valores del mismo tipo (todas número, todas texto, etc.).
     const hasConsistentOutputs = decisions.every((d) => {
       if (!d.rules || d.rules.length === 0 || !d.outputs) return true;
@@ -415,77 +373,57 @@ export function scoreDmn(xml, domains = {}) {
         const typesInColumn = new Set();
         for (const rule of d.rules) {
           const text = rule.outputs ? rule.outputs[columnIndex] : undefined;
-          if (text === undefined || text === "" || text === "-") continue;
+          if (text === undefined || text === '' || text === '-') continue;
           const literal = parseLiteral(text);
           if (literal) typesInColumn.add(typeof literal.value);
         }
         return typesInColumn.size <= 1;
       });
     });
-    if (hasConsistentOutputs) {
-      categories.quality.items.push({
-        issue: '✅ Resultados consistentes',
-        points: 10,
-        severity: 'ok',
-      });
-    } else {
-      categories.quality.items.push({
-        issue: 'Resultados de tipos distintos',
-        points: -8,
-        fix: 'Asegúrate de que todos los resultados sean del mismo tipo (números, textos, etc.)',
+    criterion(categories.quality, 10, {
+      bad: hasConsistentOutputs ? 0 : 1,
+      total: 1,
+      loss: 8,
+      okIssue: 'Resultados consistentes',
+      badIssue: 'Resultados de tipos distintos',
+      fix: 'Asegúrate de que todos los resultados sean del mismo tipo (números, textos, etc.)',
+      severity: 'high',
+    });
+
+    // === COMPLETITUD (25 puntos con dominios, 10 sin ellos) ===
+    if (hasDomains) {
+      const gaps = validation.warnings.filter((w) => w.code === 'DMN-V010');
+      criterion(categories.completeness, 15, {
+        bad: gaps.length > 0 ? 1 : 0,
+        total: 1,
+        loss: Math.min(15, gaps.length * 2),
+        okIssue: 'Sin huecos (todas las combinaciones cubiertas)',
+        badIssue: `${gaps.length} combinación(es) sin cobertura (huecos)`,
+        fix: `Añade reglas para estas combinaciones: ${gaps.map((g) => g.message).join('; ')}`,
         severity: 'high',
       });
-    }
-
-    // === COMPLETITUD (25 puntos) ===
-
-    // 1. Sin huecos (si se proporcionan dominios)
-    if (Object.keys(domains).length > 0) {
-      const gaps = validation.warnings.filter((w) => w.code === 'DMN-V010');
-      if (gaps.length === 0) {
-        categories.completeness.items.push({
-          issue: '✅ Sin huecos (todas las combinaciones cubiertas)',
-          points: 15,
-          severity: 'ok',
-        });
-      } else {
-        const gapCount = gaps.length;
-        const deduction = Math.min(15, gapCount * 2);
-        categories.completeness.items.push({
-          issue: `${gapCount} combinación(es) sin cobertura (huecos)`,
-          points: -deduction,
-          fix: `Añade reglas para estas combinaciones: ${gaps.map((g) => g.message).join('; ')}`,
-          severity: 'high',
-        });
-      }
     } else {
+      // Informativo: no suma ni resta, y la escala a 100 se explica en `note`.
       categories.completeness.items.push({
         issue: 'No se pueden verificar huecos (no se proporcionaron dominios)',
         points: 0,
-        fix: 'Proporciona los dominios para verificar completitud',
+        max: 0,
+        fix: 'Proporciona los dominios (domains) para verificar huecos: vale 15 puntos',
         severity: 'info',
       });
     }
 
-    // 2. Entrada con documentación
-    const inputsWithDescription = decisions.every((d) => {
-      if (!d.inputs) return true;
-      return d.inputs.every((inp) => inp.label || inp.expression);
+    // Entradas documentadas: cada columna de entrada debe tener su etiqueta (label).
+    const inputs = decisions.flatMap((d) => d.inputs ?? []);
+    const unlabeled = inputs.filter((inp) => !inp.label);
+    criterion(categories.completeness, 10, {
+      bad: unlabeled.length,
+      total: inputs.length,
+      okIssue: 'Todas las entradas tienen etiqueta (label)',
+      badIssue: `${unlabeled.length} entrada(s) sin etiqueta`,
+      fix: `Añade un label a las columnas de entrada: ${unlabeled.map((inp) => inp.expression || inp.name).join(', ')}`,
+      severity: 'low',
     });
-    if (inputsWithDescription) {
-      categories.completeness.items.push({
-        issue: '✅ Entradas documentadas',
-        points: 10,
-        severity: 'ok',
-      });
-    } else {
-      categories.completeness.items.push({
-        issue: 'Algunas entradas sin descripción',
-        points: -5,
-        fix: 'Añade descripción a las columnas de entrada',
-        severity: 'low',
-      });
-    }
   } catch (err) {
     return {
       error: true,
@@ -495,102 +433,51 @@ export function scoreDmn(xml, domains = {}) {
     };
   }
 
-  // Calcular puntuación final
-  for (const [cat, data] of Object.entries(categories)) {
-    let catScore = 0;
-    for (const item of data.items) {
-      catScore += item.points || 0;
-    }
-    categories[cat].score = Math.max(0, catScore);
-    totalScore = Math.max(0, totalScore + (catScore - data.max));
-  }
-
-  totalScore = Math.max(0, Math.min(100, totalScore));
+  const earned = closeCategories(categories);
+  const applicableMax = Object.values(categories).reduce((sum, c) => sum + c.max, 0);
+  const score = Math.round((earned * 100) / applicableMax);
 
   return {
-    score: Math.round(totalScore),
+    score,
     maxScore: 100,
     categories,
-    summary: generateDmnSummary(totalScore, categories),
+    ...(hasDomains
+      ? {}
+      : {
+          note: `Sin dominios no se verifican los huecos (15 puntos). El score se calcula sobre ${applicableMax} puntos verificables y se escala a 100.`,
+        }),
+    summary: generateSummary(score, categories),
   };
 }
 
-function generateBpmnSummary(score, categories) {
-  let level = '';
-  let emoji = '';
-
-  if (score >= 90) {
-    level = 'Excelente';
-    emoji = '🌟';
-  } else if (score >= 75) {
-    level = 'Bueno';
-    emoji = '✅';
-  } else if (score >= 60) {
-    level = 'Aceptable';
-    emoji = '⚠️';
-  } else if (score >= 40) {
-    level = 'Necesita mejora';
-    emoji = '❌';
-  } else {
-    level = 'Crítico';
-    emoji = '🚨';
-  }
-
-  const improvements = [];
-  for (const cat of Object.values(categories)) {
-    for (const item of cat.items) {
-      if (item.fix) {
-        improvements.push(item.fix);
-      }
-    }
-  }
-
-  return {
-    level,
-    emoji,
-    recommendation: `${emoji} ${level}: Tu modelo está ${level.toLowerCase()}. ${
-      improvements.length > 0 ? `Implementa ${Math.min(3, improvements.length)} de estas mejoras para subirlo a 100.` : 'Excelente trabajo.'
-    }`,
-    topImprovements: improvements.slice(0, 5),
-  };
+/** Nivel textual según la puntuación. */
+function levelOf(score) {
+  if (score >= 90) return { level: 'Excelente', emoji: '🌟' };
+  if (score >= 75) return { level: 'Bueno', emoji: '✅' };
+  if (score >= 60) return { level: 'Aceptable', emoji: '⚠️' };
+  if (score >= 40) return { level: 'Necesita mejora', emoji: '❌' };
+  return { level: 'Crítico', emoji: '🚨' };
 }
 
-function generateDmnSummary(score, categories) {
-  let level = '';
-  let emoji = '';
+/** Recomendaciones ordenadas de mayor a menor pérdida de puntos. */
+function collectImprovements(categories) {
+  return Object.values(categories)
+    .flatMap((c) => c.items.filter((i) => i.fix).map((i) => ({ fix: i.fix, lost: (i.max ?? 0) - (i.points ?? 0) })))
+    .sort((a, b) => b.lost - a.lost)
+    .map((i) => i.fix);
+}
 
-  if (score >= 90) {
-    level = 'Excelente';
-    emoji = '🌟';
-  } else if (score >= 75) {
-    level = 'Bueno';
-    emoji = '✅';
-  } else if (score >= 60) {
-    level = 'Aceptable';
-    emoji = '⚠️';
-  } else if (score >= 40) {
-    level = 'Necesita mejora';
-    emoji = '❌';
-  } else {
-    level = 'Crítico';
-    emoji = '🚨';
-  }
-
-  const improvements = [];
-  for (const cat of Object.values(categories)) {
-    for (const item of cat.items) {
-      if (item.fix) {
-        improvements.push(item.fix);
-      }
-    }
-  }
-
+function generateSummary(score, categories) {
+  const { level, emoji } = levelOf(score);
+  const improvements = collectImprovements(categories);
+  const next =
+    improvements.length > 0
+      ? `Implementa ${Math.min(3, improvements.length)} de estas mejoras para subir la puntuación.`
+      : 'Excelente trabajo.';
   return {
     level,
     emoji,
-    recommendation: `${emoji} ${level}: Tu tabla está ${level.toLowerCase()}. ${
-      improvements.length > 0 ? `Haz estos cambios para mejorar: ${improvements.slice(0, 3).join('; ')}` : 'Excelente trabajo.'
-    }`,
+    recommendation: `${emoji} ${level}. Puntuación: ${score}/100. ${next}`,
     topImprovements: improvements.slice(0, 5),
   };
 }

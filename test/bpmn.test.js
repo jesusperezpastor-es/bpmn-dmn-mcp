@@ -124,3 +124,32 @@ test("loadBpmn rechaza raíces que no son definitions", () => {
   // Comprobamos también que el parser sigue siendo el que lee la raíz.
   assert.equal(parseXml("<definitions/>").localName, "definitions");
 });
+
+// Diagrama parcial sobre el modelo VALID: se dibujan las formas y los conectores indicados.
+const withDiagram = (shapes, edges) =>
+  VALID.replace(
+    "</bpmn:definitions>",
+    `<bpmndi:BPMNDiagram id="D"><bpmndi:BPMNPlane id="PL" bpmnElement="P1">${shapes}${edges}` +
+      `</bpmndi:BPMNPlane></bpmndi:BPMNDiagram></bpmn:definitions>`,
+  );
+const SHAPES_ALL = `<bpmndi:BPMNShape id="sS" bpmnElement="Start"/><bpmndi:BPMNShape id="sT" bpmnElement="T1"/><bpmndi:BPMNShape id="sE" bpmnElement="End"/>`;
+const EDGE_F1 = `<bpmndi:BPMNEdge id="eF1" bpmnElement="F1"/>`;
+const EDGE_F2 = `<bpmndi:BPMNEdge id="eF2" bpmnElement="F2"/>`;
+
+test("un flujo sin conector en un diagrama existente produce el aviso BPM-V011, no un error", () => {
+  const result = validateBpmn(withDiagram(SHAPES_ALL, EDGE_F1));
+  assert.equal(result.valid, true);
+  assert.ok(result.warnings.some((w) => w.code === "BPM-V011" && w.elementId === "F2"));
+});
+
+test("un nodo sin forma en un diagrama existente produce el aviso BPM-V012", () => {
+  const shapes = `<bpmndi:BPMNShape id="sS" bpmnElement="Start"/><bpmndi:BPMNShape id="sT" bpmnElement="T1"/>`;
+  const result = validateBpmn(withDiagram(shapes, EDGE_F1 + EDGE_F2));
+  assert.equal(result.valid, true);
+  assert.ok(result.warnings.some((w) => w.code === "BPM-V012" && w.elementId === "End"));
+});
+
+test("un diagrama completo no genera avisos de conectores ni formas", () => {
+  const result = validateBpmn(withDiagram(SHAPES_ALL, EDGE_F1 + EDGE_F2));
+  assert.deepEqual(result.warnings, []);
+});

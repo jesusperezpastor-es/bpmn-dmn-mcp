@@ -17,7 +17,7 @@
 export const SUPPORTED_PROTOCOL_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"];
 
 /** Información del servidor que se envía en initialize. */
-export const SERVER_INFO = { name: "bpmn-dmn-mcp", version: "0.4.0" };
+export const SERVER_INFO = { name: "bpmn-dmn-mcp", version: "1.0.0" };
 
 /** Códigos de error JSON-RPC estándar. */
 export const RPC_ERRORS = {
